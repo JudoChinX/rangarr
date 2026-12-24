@@ -13,6 +13,9 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 
 # ── pre-flight checks ──────────────────────────────────────────────────────────
+command -v uv > /dev/null \
+  || abort "uv is not installed. See https://docs.astral.sh/uv/getting-started/installation/"
+
 git remote get-url origin > /dev/null 2>&1 \
   || abort "'origin' remote not found."
 
@@ -38,8 +41,10 @@ fi
 RELEASE_BRANCH="release-v${VERSION}"
 git checkout -b "$RELEASE_BRANCH"
 
-# ── bump version in pyproject.toml ────────────────────────────────────────────
+# ── bump version in pyproject.toml and uv.lock ────────────────────────────────
 sed -i "0,/^version = \".*\"$/s||version = \"${VERSION}\"|" pyproject.toml
+uv lock \
+  || abort "Could not update uv.lock for version $VERSION."
 
 echo ""
 echo "Release branch '$RELEASE_BRANCH' created and version bumped to $VERSION."
@@ -65,7 +70,7 @@ git diff
 echo ""
 read -rp "Proceed with commit and push? [y/N] " CONFIRM
 if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
-  git checkout pyproject.toml CHANGELOG.md 2>/dev/null || true
+  git checkout pyproject.toml uv.lock CHANGELOG.md 2>/dev/null || true
   git checkout main
   git branch -D "$RELEASE_BRANCH"
   echo "Aborted."
@@ -73,7 +78,7 @@ if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
 fi
 
 # ── commit and push release branch ────────────────────────────────────────────
-git add CHANGELOG.md pyproject.toml
+git add CHANGELOG.md pyproject.toml uv.lock
 git commit -m "new: Rangarr v${VERSION} release."
 git push -u origin "$RELEASE_BRANCH" || { runbook_hint; exit 1; }
 

@@ -2,7 +2,22 @@
 
 set -e
 
+if ! command -v uv > /dev/null; then
+  echo "ERROR: uv is not installed. See https://docs.astral.sh/uv/getting-started/installation/"
+  exit 1
+fi
+
 source "$(git rev-parse --show-toplevel)/.venv/bin/activate"
+
+echo "Checking uv.lock..."
+if ! uv lock --check; then
+  echo ""
+  echo "ERROR: uv.lock is out of date with pyproject.toml. To fix:"
+  echo "   1. Run: uv lock"
+  echo "   2. Run: uv sync"
+  echo "   3. Commit the updated uv.lock and try pushing again"
+  exit 1
+fi
 
 echo "Checking for subdirectories under docs/..."
 if git diff --name-only --diff-filter=ACM "$(git rev-parse --abbrev-ref @{upstream} 2>/dev/null || echo HEAD~1)" HEAD 2>/dev/null | grep -q '^docs/[^/]*/'; then
@@ -72,11 +87,14 @@ if ! yamllint .; then
 fi
 
 echo "Running pip-audit..."
-if ! pip-audit -r requirements.txt; then
+req_file="$(mktemp)"
+trap 'rm -f "$req_file"' EXIT
+uv export --quiet --locked --no-dev --no-emit-project --format requirements-txt -o "$req_file"
+if ! pip-audit -r "$req_file" --disable-pip; then
   echo ""
   echo "ERROR: pip-audit found vulnerable dependencies. To fix:"
   echo "   1. Review the vulnerabilities above"
-  echo "   2. Update the affected packages in requirements.txt"
+  echo "   2. Run: uv lock --upgrade-package <package>"
   echo "   3. Commit your fixes and try pushing again"
   exit 1
 fi

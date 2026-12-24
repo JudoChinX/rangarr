@@ -585,14 +585,14 @@ before being considered complete.
 
 | Tool | Purpose | Command |
 |---|---|---|
-| Ruff | Lint + format | `ruff check . && ruff format .` |
-| Pylint | Code quality | `pylint rangarr/ tests/` |
-| Mypy | Type checking | `mypy rangarr/ tests/` |
-| Bandit | Security (high severity only) | `bandit -r rangarr/ -lll` |
-| Pytest | Tests + 95% coverage | `pytest` |
+| Ruff | Lint + format | `uv run ruff check . && uv run ruff format .` |
+| Pylint | Code quality | `uv run pylint rangarr/ tests/` |
+| Mypy | Type checking | `uv run mypy rangarr/ tests/` |
+| Bandit | Security (high severity only) | `uv run bandit -r rangarr/ -lll` |
+| Pytest | Tests + 95% coverage | `uv run pytest` |
 
 To auto-fix linting issues:
 
 ```bash
-ruff check --fix .
+uv run ruff check --fix .
 ```

@@ -38,10 +38,10 @@ The `utils/release.sh` script handles branch creation, version bump, changelog v
 **What the script does:**
 1. Validates the version format (`MAJOR.MINOR.PATCH`) and pre-flight checks
 2. Creates a `release-vX.Y.Z` branch from `main`
-3. Bumps the version in `pyproject.toml`
+3. Bumps the version in `pyproject.toml` and records it in `uv.lock`
 4. Pauses for manual steps (see below)
 5. Validates `CHANGELOG.md` — versioned entry exists and `[Unreleased]` is empty
-6. Commits `CHANGELOG.md` + `pyproject.toml` and pushes the release branch
+6. Commits `CHANGELOG.md`, `pyproject.toml`, and `uv.lock` and pushes the release branch
 
 ### 2. Manual steps (while the script is paused)
 

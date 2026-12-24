@@ -162,11 +162,11 @@ CI runs automatically on every push and pull request. The following checks must 
 
 | Check | What it runs |
 |---|---|
-| Lint & format | `ruff check . && ruff format --check .` |
-| Type checking | `mypy rangarr/ tests/` |
-| Code quality | `pylint rangarr/ tests/` |
-| Security scan | `bandit -r rangarr/ -lll` |
-| Test suite | `pytest` (95% coverage required) |
+| Lint & format | `uv run ruff check . && uv run ruff format --check .` |
+| Type checking | `uv run mypy rangarr/ tests/` |
+| Code quality | `uv run pylint rangarr/ tests/` |
+| Security scan | `uv run bandit -r rangarr/ -lll` |
+| Test suite | `uv run pytest` (95% coverage required) |
 
 These are the same checks run by the local pre-push hook in `utils/pre-push.sh`. If CI fails on your PR, run the failing check locally to reproduce it — the output is identical.
 
