@@ -531,6 +531,9 @@ def run() -> None:
     last_upgrade_run = -math.inf
 
     while True:
+        # Probe before the active-hours check so a slow connection attempt cannot push a cycle past the window.
+        _recover_unreachable_clients(built_clients, active_clients)
+
         if parsed_window:
             start_time, end_time = parsed_window
             now = datetime.datetime.now().time()
@@ -539,8 +542,6 @@ def run() -> None:
                 logger.info(f'Outside active hours ({active_hours}). Sleeping {secs}s until window opens.')
                 time.sleep(secs)
                 continue
-
-        _recover_unreachable_clients(built_clients, active_clients)
 
         now = time.monotonic()
         run_missing = (now - last_missing_run) >= missing_interval_secs

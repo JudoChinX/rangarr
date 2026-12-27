@@ -761,6 +761,42 @@ def test_run_per_type_intervals_sleeps_for_shorter_interval(mock_client: Mock) -
     sleep_mock.assert_called_once_with(1800.0)
 
 
+def test_run_probes_unreachable_instances_before_active_hours_check() -> None:
+    """Test run() retries an unreachable instance before checking the window, not between the check and the cycle."""
+    up_client = MagicMock()
+    up_client.name = 'Up'
+    late_client = MagicMock()
+    late_client.name = 'Late'
+    events: list[str] = []
+
+    def record_probe() -> bool:
+        events.append('probe')
+        return True
+
+    def record_window_check(*_args: Any) -> bool:
+        events.append('window')
+        return False
+
+    late_client.check_connection.side_effect = record_probe
+
+    with (
+        patch('pathlib.Path.is_file', return_value=True),
+        patch('rangarr.main.load_config', return_value=_make_run_config(active_hours='22:00-06:00')),
+        patch('rangarr.main.build_arr_clients', return_value=[up_client, late_client]),
+        patch('rangarr.main.verify_arr_clients', return_value=[up_client]),
+        patch('rangarr.main._is_within_active_hours', side_effect=record_window_check),
+        patch('rangarr.main._run_search_cycle') as cycle_mock,
+        patch('rangarr.main.time.sleep', side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        from rangarr.main import run
+
+        run()
+
+    assert events == ['probe', 'window']
+    cycle_mock.assert_not_called()
+
+
 def test_run_skips_cycle_outside_active_hours() -> None:
     """Test run skips the search cycle and sleeps when outside the active hours window."""
     run_client = MagicMock()
