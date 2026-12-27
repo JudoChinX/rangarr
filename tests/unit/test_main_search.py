@@ -424,6 +424,71 @@ def test_run_search_cycle_queue_check_failure_skips_instance(
     assert 'Queue check failed' in caplog.text
 
 
+_unexpected_response_cases = {
+    'attribute_error': AttributeError("'list' object has no attribute 'get'"),
+    'key_error': KeyError('id'),
+    'type_error': TypeError("can't compare offset-naive and offset-aware datetimes"),
+    'value_error': ValueError('Invalid isoformat string'),
+}
+
+
+@pytest.mark.parametrize(
+    'error',
+    list(_unexpected_response_cases.values()),
+    ids=list(_unexpected_response_cases.keys()),
+)
+def test_run_search_cycle_unexpected_response_skips_only_that_instance(
+    error: Exception, mock_client: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that a malformed response from one instance does not stop the others being searched."""
+    mock_client.name = 'broken'
+    mock_client.get_media_to_search = Mock(side_effect=error)
+    healthy_client = Mock()
+    healthy_client.name = 'healthy'
+    healthy_client.weight = 1.0
+    healthy_client.max_queue_size = 0
+    healthy_client.get_media_to_search = Mock(return_value=[(1, 'missing', 'M1')])
+    settings = {
+        'missing_batch_size': 20,
+        'upgrade_batch_size': 10,
+        'stagger_interval_seconds': 0,
+        'interleave_instances': False,
+        'interleave_types': True,
+    }
+
+    with caplog.at_level(logging.ERROR):
+        _run_search_cycle([mock_client, healthy_client], settings)
+
+    mock_client.trigger_search.assert_not_called()
+    healthy_client.trigger_search.assert_called_once_with([(1, 'missing', 'M1')], index=1, total=1)
+    assert (
+        f'[broken] Unexpected response while building the search list; skipping this cycle: {type(error).__name__}'
+        in caplog.text
+    )
+
+
+def test_run_search_cycle_unexpected_response_in_queue_check_skips_instance(
+    mock_client: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that a malformed queue response skips the instance instead of ending the cycle."""
+    mock_client.max_queue_size = 20
+    mock_client.get_active_queue_depth = Mock(side_effect=AttributeError("'list' object has no attribute 'get'"))
+    settings = {
+        'missing_batch_size': 20,
+        'upgrade_batch_size': 10,
+        'stagger_interval_seconds': 0,
+        'interleave_instances': False,
+        'interleave_types': True,
+    }
+
+    with caplog.at_level(logging.ERROR):
+        _run_search_cycle([mock_client], settings)
+
+    mock_client.get_media_to_search.assert_not_called()
+    mock_client.trigger_search.assert_not_called()
+    assert 'Unexpected response while building the search list' in caplog.text
+
+
 def test_run_search_cycle_unlimited_batch_respects_headroom(mock_client: Mock) -> None:
     """Test that an unlimited (-1) batch size still caps searches to the queue headroom."""
     mock_client.max_queue_size = 20
