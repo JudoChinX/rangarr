@@ -58,7 +58,7 @@ _parse_config_cases = {
             },
             'global': {'run_interval_minutes': -1},
         },
-        'expected_error': "'global.run_interval_minutes' must be a non-negative integer.",
+        'expected_error': "'global.run_interval_minutes' must be at least 1.",
     },
     'negative_missing_batch_size': {
         'config_data': {
