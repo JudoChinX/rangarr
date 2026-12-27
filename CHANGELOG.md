@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `include_tags` and `exclude_tags` now work for Lidarr. Lidarr album records carry no tags of their own, so Rangarr now reads them from the album's artist. Previously `exclude_tags` never excluded anything and `include_tags` filtered out every album.
+- `include_tags` and `exclude_tags` now work for Readarr and Readarr-compatible servers such as Chaptarr. Book records carry no tags of their own and omit the author unless it is requested, so Rangarr now requests the author with each wanted book (`includeAuthor=true`) and matches against the author's tags. This also fixes titles logged as `Unknown Author`.
+
 ## [0.11.0] - 2026-09-19
 
 ### Added

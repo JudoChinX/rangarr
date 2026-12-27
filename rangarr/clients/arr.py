@@ -465,7 +465,8 @@ class LidarrClient(ArrClient):
 
     @override
     def _get_record_tags(self, record: dict) -> list[int]:
-        return record.get('tags', [])
+        # Lidarr album records carry no tags of their own; tags belong to the artist.
+        return (record.get('artist') or {}).get('tags') or []
 
     @override
     def _get_record_title(self, record: dict) -> str:
@@ -566,12 +567,20 @@ class ReadarrClient(ArrClient):
         return 'BookSearch'
 
     @override
+    def _extra_fetch_params(self) -> dict[str, str]:
+        # Readarr and Chaptarr omit the author (and so its name and tags) unless asked for it.
+        return {'includeAuthor': 'true', 'monitored': 'true'}
+
+    @override
     def _fetch_quality_profile_cutoffs(self) -> dict[int, int]:
         return {}
 
     @override
     def _get_record_tags(self, record: dict) -> list[int]:
-        return record.get('tags', [])
+        # Tags belong to the author; keep any book-level tags a Readarr-compatible server may send.
+        book_tags = record.get('tags') or []
+        author_tags = (record.get('author') or {}).get('tags') or []
+        return list(dict.fromkeys([*book_tags, *author_tags]))
 
     @override
     def _get_record_title(self, record: dict) -> str:

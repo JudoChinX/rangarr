@@ -24,9 +24,12 @@ def test_readarr_fetch_quality_profile_cutoffs_returns_empty() -> None:
 
 
 def test_readarr_get_record_tags() -> None:
-    """Test ReadarrClient._get_record_tags returns tags list from record."""
+    """Test ReadarrClient._get_record_tags merges book-level and author tags."""
     client = ClientBuilder().readarr().build()
     assert client._get_record_tags({'tags': [1, 2]}) == [1, 2]  # pylint: disable=protected-access
+    assert client._get_record_tags({'author': {'tags': [3]}}) == [3]  # pylint: disable=protected-access
+    assert client._get_record_tags({'tags': [1], 'author': {'tags': [1, 3]}}) == [1, 3]  # pylint: disable=protected-access
+    assert client._get_record_tags({'tags': None, 'author': None}) == []  # pylint: disable=protected-access
     assert client._get_record_tags({}) == []  # pylint: disable=protected-access
 
 
@@ -82,3 +85,10 @@ def test_readarr_is_available(release_date: str | None, expected: bool) -> None:
     client = ClientBuilder().readarr().build()
     record = {'releaseDate': release_date}
     assert client._is_available(record) == expected  # pylint: disable=protected-access
+
+
+def test_readarr_requests_author_with_wanted_records() -> None:
+    """Test ReadarrClient asks for the author so names and tags are present on wanted records."""
+    client = ClientBuilder().readarr().build()
+    params = client._extra_fetch_params()  # pylint: disable=protected-access
+    assert params == {'includeAuthor': 'true', 'monitored': 'true'}
