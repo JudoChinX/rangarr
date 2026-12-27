@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from rangarr.config_parser import get_setting_default
+from rangarr.main import _recover_unreachable_clients
 from rangarr.main import build_arr_clients
 from rangarr.main import verify_arr_clients
 
@@ -492,6 +493,34 @@ def test_log_rangarr_start_run_interval(
     assert expected_interval in caplog.text
 
 
+def test_recover_unreachable_clients_keeps_failing_client_pending() -> None:
+    """Test a client that still fails its connection check stays out of the active list."""
+    up_client = MagicMock()
+    down_client = MagicMock()
+    down_client.check_connection.return_value = False
+    active = [up_client]
+
+    _recover_unreachable_clients([up_client, down_client], active)
+
+    assert active == [up_client]
+    up_client.check_connection.assert_not_called()
+
+
+def test_recover_unreachable_clients_promotes_reachable_client(caplog: pytest.LogCaptureFixture) -> None:
+    """Test a client that now passes its connection check moves into the active list."""
+    up_client = MagicMock()
+    late_client = MagicMock()
+    late_client.name = 'Late'
+    late_client.check_connection.return_value = True
+    active = [up_client]
+
+    with caplog.at_level(logging.INFO):
+        _recover_unreachable_clients([up_client, late_client], active)
+
+    assert active == [up_client, late_client]
+    assert '[Late] Connection established' in caplog.text
+
+
 _run_cases = {
     'loads_volume_config_first': {
         'config_file_exists': 'config/config.yaml',
@@ -603,6 +632,31 @@ def test_run(
                 mock_load.assert_called_once_with(expected_config_path)
             if expected_trigger_called:
                 run_client.trigger_search.assert_called_once_with([media_to_return[0]], index=1, total=1)
+
+
+def test_run_adds_instance_that_recovers_after_startup() -> None:
+    """Test run() searches an instance that failed startup verification once it becomes reachable."""
+    up_client = MagicMock()
+    up_client.name = 'Up'
+    late_client = MagicMock()
+    late_client.name = 'Late'
+    late_client.check_connection.return_value = True
+    cycle_mock = Mock()
+
+    with (
+        patch('pathlib.Path.is_file', return_value=True),
+        patch('rangarr.main.load_config', return_value=_make_run_config()),
+        patch('rangarr.main.build_arr_clients', return_value=[up_client, late_client]),
+        patch('rangarr.main.verify_arr_clients', return_value=[up_client]),
+        patch('rangarr.main._run_search_cycle', cycle_mock),
+        patch('rangarr.main.time.sleep', side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        from rangarr.main import run
+
+        run()
+
+    assert cycle_mock.call_args.args[0] == [up_client, late_client]
 
 
 def test_run_default_intervals_sleeps_for_global_interval(mock_client: Mock) -> None:

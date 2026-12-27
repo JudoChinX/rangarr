@@ -841,6 +841,8 @@ Choosing the right search order depends on your library size and goals:
 
 **Symptoms:** Logs show connection errors when trying to reach *arr instances.
 
+At startup Rangarr tries each instance 3 times, 10 seconds apart. An instance that is still unreachable is left out of the search rotation, retried before each cycle, and added back as soon as it responds, so a restart is not needed. Rangarr only exits if every configured instance is unreachable at startup.
+
 **Causes:**
 1. Wrong URL in config.yaml.
 2. *arr instance is down.
