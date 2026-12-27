@@ -9,6 +9,7 @@ import requests
 
 from tests.builders import ClientBuilder
 from tests.builders import RadarrRecordBuilder
+from tests.builders import mock_http_response
 from tests.builders import mock_tag_api
 
 _process_record_tag_filter_cases = {
@@ -87,14 +88,47 @@ def test_process_record_tag_filtering(
         assert result is None
 
 
-def test_resolve_tag_ids_falls_back_to_empty_sets_on_api_error(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that tag filtering is disabled when the tag API call fails."""
+def test_get_media_to_search_retries_tag_resolution_after_startup_failure() -> None:
+    """Test that a failed startup tag fetch is retried and filters apply once it succeeds."""
+    with patch.object(requests.Session, 'get', side_effect=requests.RequestException('timeout')):
+        client = ClientBuilder().with_exclude_tags('skip').build()
+    excluded = RadarrRecordBuilder().with_id(1).build() | {'tags': [5]}
+    kept = RadarrRecordBuilder().with_id(2).build() | {'tags': []}
+
+    def mock_get(url: str, *_args: Any, **_kwargs: Any) -> Any:
+        return (
+            mock_tag_api([{'id': 5, 'label': 'skip'}])
+            if url.endswith('/tag')
+            else mock_http_response({'records': [excluded, kept]} if 'missing' in url else {'records': []})
+        )
+
+    with patch.object(requests.Session, 'get', side_effect=mock_get):
+        items = client.get_media_to_search(missing_batch_size=10, upgrade_batch_size=0)
+
+    assert client._exclude_tag_ids == {5}
+    assert [item[0] for item in items] == [2]
+
+
+def test_get_media_to_search_skips_cycle_while_tags_unresolved(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that no items are returned, and none are fetched, while tag resolution keeps failing."""
+    with patch.object(requests.Session, 'get', side_effect=requests.RequestException('timeout')) as mock_get:
+        client = ClientBuilder().with_exclude_tags('skip').build()
+        with caplog.at_level(logging.WARNING):
+            items = client.get_media_to_search(missing_batch_size=10, upgrade_batch_size=10)
+    assert items == []
+    assert all(call.args[0].endswith('/tag') for call in mock_get.call_args_list)
+    assert 'skipping this cycle' in caplog.text
+
+
+def test_resolve_tag_ids_reports_failure_on_api_error(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that a failed tag API call leaves the client marked unresolved for a later retry."""
     with patch.object(requests.Session, 'get', side_effect=requests.RequestException('timeout')):
         with caplog.at_level(logging.ERROR):
             client = ClientBuilder().with_include_tags('action').build()
     assert client._include_tag_ids == set()
     assert client._exclude_tag_ids == set()
-    assert 'tag filtering disabled' in caplog.text
+    assert client._tags_resolved is False
+    assert 'will retry before the next search' in caplog.text
 
 
 def test_resolve_tag_ids_resolves_names_case_insensitively() -> None:
