@@ -55,6 +55,8 @@ _CLIENT_MAP: dict[str, type[ArrClient]] = {
 _MAX_CONNECTION_ATTEMPTS: int = 3
 _MIN_SLEEP_SECONDS: float = 1.0
 _RETRY_DELAY_SECONDS: int = 10
+# Raised when an *arr response parses as JSON but does not have the expected shape.
+_UNEXPECTED_RESPONSE_ERRORS: tuple[type[Exception], ...] = (AttributeError, KeyError, TypeError, ValueError)
 
 _SEARCH_ORDER_LABELS: dict[str, str] = {
     'alphabetical_ascending': 'Alphabetical (Ascending)',
@@ -191,6 +193,39 @@ def _clients_in_allocation_order(
             clients.append(client)
             seen.add(client)
     return clients
+
+
+def _collect_client_candidates(
+    client: ArrClient,
+    global_missing: int,
+    global_upgrade: int,
+) -> tuple[list[MediaItem], list[MediaItem]]:
+    """Return a client's missing and upgrade candidates for this cycle, capped to its queue headroom."""
+    queue_depth = client.get_active_queue_depth() if client.max_queue_size > 0 else None
+    headroom = max(0, client.max_queue_size - queue_depth) if queue_depth is not None else None
+    m_items: list[MediaItem] = []
+    u_items: list[MediaItem] = []
+
+    if client.max_queue_size > 0 and queue_depth is None:
+        logger.warning(f'[{client.name}] Queue check failed; skipping this cycle.')
+    elif headroom == 0:
+        logger.info(
+            f'[{client.name}] Skipping search: active queue depth {queue_depth} '
+            f'>= max_queue_size {client.max_queue_size}.'
+        )
+    else:
+        candidates = client.get_media_to_search(global_missing, global_upgrade)
+        m_items = [item for item in candidates if item[1] == 'missing']
+        u_items = [item for item in candidates if item[1] == 'upgrade']
+
+        if headroom is not None:
+            # headroom > 0 here: the headroom == 0 case was handled above.
+            m_items, u_items = _apply_queue_headroom(m_items, u_items, headroom, global_missing, global_upgrade)
+            logger.debug(
+                f'[{client.name}] Queue depth {queue_depth}/{client.max_queue_size}; '
+                f'headroom {headroom}, capped to {len(m_items) + len(u_items)} candidate(s) this cycle.'
+            )
+    return m_items, u_items
 
 
 def _day_str(days: int) -> str:
@@ -371,30 +406,14 @@ def _run_search_cycle(
     upgrade_pools: dict[ArrClient, list[MediaItem]] = {}
 
     for client in active_clients:
-        queue_depth = client.get_active_queue_depth() if client.max_queue_size > 0 else None
-        if client.max_queue_size > 0 and queue_depth is None:
-            logger.warning(f'[{client.name}] Queue check failed; skipping this cycle.')
-            continue
-
-        headroom = max(0, client.max_queue_size - queue_depth) if queue_depth is not None else None
-        if headroom == 0:
-            logger.info(
-                f'[{client.name}] Skipping search: active queue depth {queue_depth} '
-                f'>= max_queue_size {client.max_queue_size}.'
+        try:
+            m_items, u_items = _collect_client_candidates(client, global_missing, global_upgrade)
+        except _UNEXPECTED_RESPONSE_ERRORS as error:
+            logger.error(
+                f'[{client.name}] Unexpected response while building the search list; '
+                f'skipping this cycle: {type(error).__name__}: {error}'
             )
             continue
-
-        candidates = client.get_media_to_search(global_missing, global_upgrade)
-        m_items = [item for item in candidates if item[1] == 'missing']
-        u_items = [item for item in candidates if item[1] == 'upgrade']
-
-        if headroom is not None:
-            # headroom > 0 here: the headroom == 0 case was skipped above.
-            m_items, u_items = _apply_queue_headroom(m_items, u_items, headroom, global_missing, global_upgrade)
-            logger.debug(
-                f'[{client.name}] Queue depth {queue_depth}/{client.max_queue_size}; '
-                f'headroom {headroom}, capped to {len(m_items) + len(u_items)} candidate(s) this cycle.'
-            )
 
         if m_items:
             missing_pools[client] = m_items

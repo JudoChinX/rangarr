@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A response with an unexpected shape from one instance no longer stops Rangarr. Previously an error such as a missing field while building the search list ended the process and every instance stopped being searched until the container restarted. The affected instance is now skipped for that cycle with an error log, and the others are searched as normal.
+
 ## [0.11.0] - 2026-09-19
 
 ### Added
