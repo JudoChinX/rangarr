@@ -497,6 +497,12 @@ instances:
 
 With `missing_batch_size: 30`, Movies-Main gets ~20 items, Movies-4K gets ~10.
 
+#### Per-instance overrides
+
+These global settings can also be set on an instance: `dry_run`, `exclude_tags`, `fetch_page_size`, `fetch_timeout`, `include_tags`, `max_queue_size`, `retry_interval_days`, `retry_interval_days_missing`, `retry_interval_days_upgrade`, `search_order`, and `season_packs`.
+
+The others work only under `global`: `active_hours`, `interleave_instances`, `interleave_types`, `interval`, `interval_missing`, `interval_upgrade`, `missing_batch_size`, `run_interval_minutes`, `run_interval_minutes_missing`, `run_interval_minutes_upgrade`, `stagger_interval_seconds`, and `upgrade_batch_size`. Startup fails if an instance sets one of them.
+
 #### `max_queue_size`
 
 **Type:** Integer | **Default:** not set (inherits global `max_queue_size`)
