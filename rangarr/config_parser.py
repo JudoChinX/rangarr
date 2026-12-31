@@ -122,6 +122,22 @@ SETTINGS_SCHEMA = {
     },
 }
 
+# The run loop reads these from the global settings only, so a per-instance value would do nothing.
+GLOBAL_ONLY_SETTINGS = (
+    'active_hours',
+    'interleave_instances',
+    'interleave_types',
+    'interval',
+    'interval_missing',
+    'interval_upgrade',
+    'missing_batch_size',
+    'run_interval_minutes',
+    'run_interval_minutes_missing',
+    'run_interval_minutes_upgrade',
+    'stagger_interval_seconds',
+    'upgrade_batch_size',
+)
+
 
 def _apply_interval_conversions(settings: dict) -> None:
     """Convert interval seconds settings to run_interval_minutes variants."""
@@ -201,6 +217,12 @@ def _parse_instance(name: str, config: dict) -> tuple[str, dict] | None:
     for field in ('url', 'api_key'):
         if not instance.get(field):
             raise ValueError(f"Missing or empty '{field}' for instance '{name}'.")
+    misplaced = [setting for setting in GLOBAL_ONLY_SETTINGS if setting in instance]
+    if misplaced:
+        raise ValueError(
+            f"Instance '{name}' sets global-only settings: {', '.join(misplaced)}. "
+            "Move them to 'global' or remove them."
+        )
     instance.setdefault('weight', 1)
     if not isinstance(instance['weight'], (int, float)) or instance['weight'] <= 0:
         raise ValueError(f"'weight' for instance '{name}' must be a positive number.")

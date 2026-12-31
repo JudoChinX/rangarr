@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** startup now fails when an instance sets a setting that only works under `global` (`active_hours`, `interleave_instances`, `interleave_types`, `interval`, `interval_missing`, `interval_upgrade`, `missing_batch_size`, `run_interval_minutes`, `run_interval_minutes_missing`, `run_interval_minutes_upgrade`, `stagger_interval_seconds`, `upgrade_batch_size`). These values were previously ignored without a message. Move them to `global` or remove them.
+
 ## [0.11.0] - 2026-09-19
 
 ### Added
