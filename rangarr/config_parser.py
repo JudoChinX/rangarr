@@ -82,14 +82,17 @@ SETTINGS_SCHEMA = {
     'run_interval_minutes': {
         'default': 60,
         'type': int,
+        'min_value': 1,
     },
     'run_interval_minutes_missing': {
         'default': None,
         'type': int,
+        'min_value': 1,
     },
     'run_interval_minutes_upgrade': {
         'default': None,
         'type': int,
+        'min_value': 1,
     },
     'search_order': {
         'default': 'last_searched_ascending',
@@ -128,6 +131,8 @@ def _apply_interval_conversions(settings: dict) -> None:
     if 'interval' in settings:
         if not isinstance(settings['interval'], int):
             raise ValueError("'global.interval' must be an integer.")
+        if settings['interval'] < 60:
+            raise ValueError("'global.interval' must be at least 60 seconds.")
         settings['run_interval_minutes'] = settings['interval'] // 60
     if 'interval_missing' in settings:
         if not isinstance(settings['interval_missing'], int):

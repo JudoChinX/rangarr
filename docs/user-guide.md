@@ -132,7 +132,7 @@ Settings that apply to all instances.
 
 #### `interval`
 
-**Type:** Integer | **Default:** `3600`
+**Type:** Integer | **Default:** `3600` | **Minimum:** `60`
 
 Seconds to wait between orchestration cycles. Both missing item searches and upgrade searches run on this interval unless overridden by `interval_missing` or `interval_upgrade`.
 
@@ -644,10 +644,10 @@ The following global settings are supported, each prefixed with `RANGARR_GLOBAL_
 
 | Variable | Default | Description |
 |---|---|---|
-| `RANGARR_GLOBAL_INTERVAL` | `3600` | Run interval in seconds for all search types. |
+| `RANGARR_GLOBAL_INTERVAL` | `3600` | Run interval in seconds for all search types. Must be at least 60. |
 | `RANGARR_GLOBAL_INTERVAL_MISSING` | `(none)` | Override `interval` for missing item searches only, in seconds. Must be at least 60. |
 | `RANGARR_GLOBAL_INTERVAL_UPGRADE` | `(none)` | Override `interval` for upgrade searches only, in seconds. Must be at least 60. |
-| `RANGARR_GLOBAL_RUN_INTERVAL_MINUTES` | `60` | Run interval in minutes. Ignored if `INTERVAL` is also set. |
+| `RANGARR_GLOBAL_RUN_INTERVAL_MINUTES` | `60` | Run interval in minutes. Must be at least 1. Ignored if `INTERVAL` is also set. |
 | `RANGARR_GLOBAL_MISSING_BATCH_SIZE` | `20` | Items to search per instance per cycle. `0` disables, `-1` is unlimited. |
 | `RANGARR_GLOBAL_UPGRADE_BATCH_SIZE` | `10` | Upgrade-eligible items to search per cycle. `0` disables, `-1` is unlimited. |
 | `RANGARR_GLOBAL_MAX_QUEUE_SIZE` | `0` | Cap on an instance's active download-queue depth. Rangarr queues only enough items to stay at or below this value, and skips the instance for the cycle when it is already at or above it. `0` disables the check. |
