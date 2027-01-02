@@ -325,11 +325,7 @@ class ArrClient(ABC):
         return item
 
     def _resolve_tag_ids(self) -> bool:
-        """Fetch instance tags and resolve configured tag names to IDs.
-
-        Returns:
-            True if no tags are configured or the tag list was fetched, False if the fetch failed.
-        """
+        """Resolve configured tag names to IDs; return False if the tag list could not be fetched."""
         resolved = True
         include_names = self.settings.get('include_tags', [])
         exclude_names = self.settings.get('exclude_tags', [])
