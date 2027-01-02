@@ -73,12 +73,54 @@ class ArrClient(ABC):
         self.max_queue_size = self.settings.get('max_queue_size', 0)
         self._include_tag_ids: set[int] = set()
         self._exclude_tag_ids: set[int] = set()
-        self._resolve_tag_ids()
+        self._tags_resolved = self._resolve_tag_ids()
+
+    def _collect_media_to_search(self, missing_batch_size: int, upgrade_batch_size: int) -> list[MediaItem]:
+        """Fetch, filter, and merge missing and upgrade items into a deduplicated search list."""
+        seen: set[int] = set()
+
+        missing_items = self._get_target_media(
+            self.ENDPOINT_WANTED_MISSING,
+            missing_batch_size,
+            'missing',
+            seen,
+            check_availability=True,
+        )
+
+        upgrade_items = self._get_target_media(
+            self.ENDPOINT_WANTED_CUTOFF,
+            upgrade_batch_size,
+            'upgrade',
+            seen,
+        )
+
+        if upgrade_batch_size != 0:
+            supplemental = self._get_custom_format_score_unmet_records()
+            self._sort_records_client_side(supplemental)
+            for record in supplemental:
+                if 0 < upgrade_batch_size <= len(upgrade_items):
+                    break
+                item = self._process_record(record, 'upgrade', seen)
+                if item:
+                    upgrade_items.append(item)
+
+        merged = self._interleave_items(missing_items, upgrade_items)
+
+        if self.search_order == 'random':
+            random.shuffle(merged)
+
+        return merged
 
     @property
     @abstractmethod
     def _command_name(self) -> str:
         """The API command name for searches (e.g. ``MoviesSearch``)."""
+
+    def _ensure_tags_resolved(self) -> bool:
+        """Retry tag resolution if it failed earlier; return False while tags remain unresolved."""
+        if not self._tags_resolved:
+            self._tags_resolved = self._resolve_tag_ids()
+        return self._tags_resolved
 
     def _extract_item(self, record: dict, reason: str) -> MediaItem:
         """Extract (id, reason, title) tuple from record."""
@@ -282,8 +324,9 @@ class ArrClient(ABC):
 
         return item
 
-    def _resolve_tag_ids(self) -> None:
-        """Fetch instance tags and resolve configured tag names to IDs."""
+    def _resolve_tag_ids(self) -> bool:
+        """Resolve configured tag names to IDs; return False if the tag list could not be fetched."""
+        resolved = True
         include_names = self.settings.get('include_tags', [])
         exclude_names = self.settings.get('exclude_tags', [])
 
@@ -296,7 +339,9 @@ class ArrClient(ABC):
                 self._include_tag_ids = self._resolve_tag_names(tag_map, include_names)
                 self._exclude_tag_ids = self._resolve_tag_names(tag_map, exclude_names)
             except requests.RequestException as err:
-                logger.error(f'[{self.name}] Failed to fetch tags, tag filtering disabled: {err}')
+                logger.error(f'[{self.name}] Failed to fetch tags, will retry before the next search: {err}')
+                resolved = False
+        return resolved
 
     def _resolve_tag_names(self, tag_map: dict[str, int], names: list[str]) -> set[int]:
         """Resolve tag names to IDs, logging a warning for any unrecognized name."""
@@ -384,41 +429,13 @@ class ArrClient(ABC):
             upgrade_batch_size: Maximum number of upgrade items to return.
 
         Returns:
-            Ordered list of MediaItems to search.
+            Ordered list of MediaItems to search. Empty when tag filters are configured
+            but could not be resolved, so unfiltered items are never searched.
         """
-        seen: set[int] = set()
-
-        missing_items = self._get_target_media(
-            self.ENDPOINT_WANTED_MISSING,
-            missing_batch_size,
-            'missing',
-            seen,
-            check_availability=True,
-        )
-
-        upgrade_items = self._get_target_media(
-            self.ENDPOINT_WANTED_CUTOFF,
-            upgrade_batch_size,
-            'upgrade',
-            seen,
-        )
-
-        if upgrade_batch_size != 0:
-            supplemental = self._get_custom_format_score_unmet_records()
-            self._sort_records_client_side(supplemental)
-            for record in supplemental:
-                if 0 < upgrade_batch_size <= len(upgrade_items):
-                    break
-                item = self._process_record(record, 'upgrade', seen)
-                if item:
-                    upgrade_items.append(item)
-
-        merged = self._interleave_items(missing_items, upgrade_items)
-
-        if self.search_order == 'random':
-            random.shuffle(merged)
-
-        return merged
+        if not self._ensure_tags_resolved():
+            logger.warning(f'[{self.name}] Tag filters are not resolved; skipping this cycle.')
+            return []
+        return self._collect_media_to_search(missing_batch_size, upgrade_batch_size)
 
     def trigger_search(
         self,
@@ -612,6 +629,49 @@ class SonarrClient(ArrClient):
     ) -> None:
         super().__init__(name, url, api_key, settings, weight)
         self.season_packs: SeasonPackThreshold = self.settings.get('season_packs', False)
+
+    @override
+    def _collect_media_to_search(self, missing_batch_size: int, upgrade_batch_size: int) -> list[MediaItem]:
+        if not self.season_packs:
+            return super()._collect_media_to_search(missing_batch_size, upgrade_batch_size)
+
+        seen_seasons: set[tuple[int, int]] = set()
+        season_metadata = self._fetch_season_metadata()
+        missing_items: list[MediaItem] = []
+        upgrade_items: list[MediaItem] = []
+
+        if missing_batch_size != 0:
+            missing_records = self._fetch_unlimited(self.ENDPOINT_WANTED_MISSING)
+            self._sort_records_client_side(missing_records)
+            missing_counts = self._tally_season_records(missing_records)
+            missing_items = self._collect_season_pack_records(
+                missing_records, missing_batch_size, 'missing', seen_seasons, True, season_metadata, missing_counts
+            )
+
+        if upgrade_batch_size != 0:
+            upgrade_records = self._fetch_unlimited(self.ENDPOINT_WANTED_CUTOFF)
+            self._sort_records_client_side(upgrade_records)
+            upgrade_counts = self._tally_season_records(upgrade_records)
+            upgrade_items = self._collect_season_pack_records(
+                upgrade_records, upgrade_batch_size, 'upgrade', seen_seasons, False, season_metadata, upgrade_counts
+            )
+
+            upgrades_so_far = len(upgrade_items)
+            remaining = max(0, upgrade_batch_size - upgrades_so_far) if upgrade_batch_size > 0 else upgrade_batch_size
+            if remaining != 0:
+                supplemental = self._get_custom_format_score_unmet_records()
+                self._sort_records_client_side(supplemental)
+                supplemental_counts = self._tally_season_records(supplemental)
+                upgrade_items += self._collect_season_pack_records(
+                    supplemental, remaining, 'upgrade', seen_seasons, False, season_metadata, supplemental_counts
+                )
+
+        merged = self._interleave_items(missing_items, upgrade_items)
+
+        if self.search_order == 'random':
+            random.shuffle(merged)
+
+        return merged
 
     def _collect_season_pack_records(
         self,
@@ -814,49 +874,6 @@ class SonarrClient(ArrClient):
                     f'[{self.name}] Failed to trigger SeasonSearch for {title} '
                     f'(Series: {series_id}, Season: {season_number}): {error}'
                 )
-
-    @override
-    def get_media_to_search(self, missing_batch_size: int, upgrade_batch_size: int) -> list[MediaItem]:
-        if not self.season_packs:
-            return super().get_media_to_search(missing_batch_size, upgrade_batch_size)
-
-        seen_seasons: set[tuple[int, int]] = set()
-        season_metadata = self._fetch_season_metadata()
-        missing_items: list[MediaItem] = []
-        upgrade_items: list[MediaItem] = []
-
-        if missing_batch_size != 0:
-            missing_records = self._fetch_unlimited(self.ENDPOINT_WANTED_MISSING)
-            self._sort_records_client_side(missing_records)
-            missing_counts = self._tally_season_records(missing_records)
-            missing_items = self._collect_season_pack_records(
-                missing_records, missing_batch_size, 'missing', seen_seasons, True, season_metadata, missing_counts
-            )
-
-        if upgrade_batch_size != 0:
-            upgrade_records = self._fetch_unlimited(self.ENDPOINT_WANTED_CUTOFF)
-            self._sort_records_client_side(upgrade_records)
-            upgrade_counts = self._tally_season_records(upgrade_records)
-            upgrade_items = self._collect_season_pack_records(
-                upgrade_records, upgrade_batch_size, 'upgrade', seen_seasons, False, season_metadata, upgrade_counts
-            )
-
-            upgrades_so_far = len(upgrade_items)
-            remaining = max(0, upgrade_batch_size - upgrades_so_far) if upgrade_batch_size > 0 else upgrade_batch_size
-            if remaining != 0:
-                supplemental = self._get_custom_format_score_unmet_records()
-                self._sort_records_client_side(supplemental)
-                supplemental_counts = self._tally_season_records(supplemental)
-                upgrade_items += self._collect_season_pack_records(
-                    supplemental, remaining, 'upgrade', seen_seasons, False, season_metadata, supplemental_counts
-                )
-
-        merged = self._interleave_items(missing_items, upgrade_items)
-
-        if self.search_order == 'random':
-            random.shuffle(merged)
-
-        return merged
 
 
 class WhisparrV2Client(SonarrClient):

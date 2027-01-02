@@ -614,7 +614,7 @@ global:
   exclude_tags: ["on-hold"]  # Skip items with this tag; takes precedence over include_tags
 ```
 
-Tags are resolved at startup from each *arr instance. If a tag name is not found on a specific instance, a warning is logged and that name is ignored for that instance — other configured tags still apply. Adding or removing tags in *arr requires restarting Rangarr to take effect.
+Tags are resolved at startup from each *arr instance. If a tag name is not found on a specific instance, a warning is logged and that name is ignored for that instance — other configured tags still apply. Adding or removing tags in *arr requires restarting Rangarr to take effect. If an instance's tag list cannot be fetched at startup, Rangarr retries before each search cycle and skips that instance until the tags resolve, so unfiltered items are never searched.
 
 #### Off-Peak Searching
 
