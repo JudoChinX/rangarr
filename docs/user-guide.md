@@ -614,7 +614,7 @@ global:
   exclude_tags: ["on-hold"]  # Skip items with this tag; takes precedence over include_tags
 ```
 
-Tags are resolved at startup from each *arr instance. If a tag name is not found on a specific instance, a warning is logged and that name is ignored for that instance — other configured tags still apply. Adding or removing tags in *arr requires restarting Rangarr to take effect.
+Tags are resolved at startup from each *arr instance. If a tag name is not found on a specific instance, a warning is logged and that name is ignored for that instance — other configured tags still apply. Adding or removing tags in *arr requires restarting Rangarr to take effect. If an instance's tag list cannot be fetched at startup, Rangarr retries before each search cycle and skips that instance until the tags resolve, so unfiltered items are never searched.
 
 #### Off-Peak Searching
 
@@ -840,6 +840,8 @@ Choosing the right search order depends on your library size and goals:
 #### "Connection refused" or "Failed to connect"
 
 **Symptoms:** Logs show connection errors when trying to reach *arr instances.
+
+At startup Rangarr tries each instance 3 times, 10 seconds apart. An instance that is still unreachable is left out of the search rotation, retried before each cycle, and added back at the first cycle where it responds, so a restart is not needed. Rangarr only exits if every configured instance is unreachable at startup.
 
 **Causes:**
 1. Wrong URL in config.yaml.

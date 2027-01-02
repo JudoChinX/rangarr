@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Instances that are unreachable at startup are no longer ignored until Rangarr is restarted. They are retried before each search cycle and join the search rotation once they respond.
+- Tag filters are no longer dropped when an instance's tag list cannot be fetched at startup. Previously a failed fetch disabled `include_tags` and `exclude_tags` for that instance until Rangarr was restarted, so excluded items were searched. Rangarr now retries before each search cycle and skips the instance until the tags resolve.
+
 ## [0.11.0] - 2026-09-19
 
 ### Added

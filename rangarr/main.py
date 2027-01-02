@@ -346,6 +346,18 @@ def _log_rangarr_start(active_clients: list[ArrClient], settings: dict) -> None:
     )
 
 
+def _recover_unreachable_clients(built_clients: list[ArrClient], active_clients: list[ArrClient]) -> None:
+    """Add clients that failed startup verification to the active list once they respond."""
+    for client in built_clients:
+        if client in active_clients:
+            continue
+        if client.check_connection():
+            active_clients.append(client)
+            logger.info(f'[{client.name}] Connection established; instance added to the search rotation.')
+        else:
+            logger.debug(f'[{client.name}] Still unreachable; will retry before the next cycle.')
+
+
 def _resolve_interval_secs(settings: dict, specific_key: str) -> float:
     """Return per-type interval in seconds, falling back to the global interval."""
     override = _get_setting(settings, specific_key)
@@ -515,10 +527,12 @@ def run() -> None:
     active_hours = _get_setting(settings, 'active_hours')
     parsed_window = parse_active_hours(active_hours) if active_hours else None
 
-    last_missing_run = -math.inf
-    last_upgrade_run = -math.inf
+    last_missing_run = last_upgrade_run = -math.inf
 
     while True:
+        # Probe before the active-hours check so a slow connection attempt cannot push a cycle past the window.
+        _recover_unreachable_clients(built_clients, active_clients)
+
         if parsed_window:
             start_time, end_time = parsed_window
             now = datetime.datetime.now().time()
@@ -560,13 +574,14 @@ def run() -> None:
 
 
 def verify_arr_clients(clients: list[ArrClient]) -> list[ArrClient]:
-    """Verify connectivity to each client, retrying before dropping unreachable ones.
+    """Verify connectivity to each client, retrying before setting unreachable ones aside.
 
     Args:
         clients: List of *arr clients to verify.
 
     Returns:
         Filtered list of clients that successfully connected within the retry limit.
+        The caller keeps retrying the rest before each search cycle.
     """
     verified: list[ArrClient] = []
     for client in clients:
@@ -585,7 +600,8 @@ def verify_arr_clients(clients: list[ArrClient]) -> list[ArrClient]:
                 time.sleep(_RETRY_DELAY_SECONDS)
             else:
                 logger.error(
-                    f'[{client.name}] Could not connect after {_MAX_CONNECTION_ATTEMPTS} attempts. Skipping instance.'
+                    f'[{client.name}] Could not connect after {_MAX_CONNECTION_ATTEMPTS} attempts. '
+                    f'Will retry before each search cycle.'
                 )
         if connected:
             verified.append(client)
