@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `interval` now rejects values below 60 seconds, the same as `interval_missing` and `interval_upgrade`. Previously a value such as `interval: 30` was rounded down to zero minutes and Rangarr ran a search cycle about once a second.
+- `interval` now rejects values below 60 seconds, the same as `interval_missing` and `interval_upgrade`. Previously a value such as `interval: 30` was rounded down to zero minutes and Rangarr ran a search cycle about once a second. `run_interval_minutes`, `run_interval_minutes_missing`, and `run_interval_minutes_upgrade` now reject `0` for the same reason.
 
 ## [0.11.0] - 2026-09-19
 
