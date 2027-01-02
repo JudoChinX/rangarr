@@ -527,8 +527,7 @@ def run() -> None:
     active_hours = _get_setting(settings, 'active_hours')
     parsed_window = parse_active_hours(active_hours) if active_hours else None
 
-    last_missing_run = -math.inf
-    last_upgrade_run = -math.inf
+    last_missing_run = last_upgrade_run = -math.inf
 
     while True:
         # Probe before the active-hours check so a slow connection attempt cannot push a cycle past the window.
@@ -547,8 +546,10 @@ def run() -> None:
         run_missing = (now - last_missing_run) >= missing_interval_secs
         run_upgrade = (now - last_upgrade_run) >= upgrade_interval_secs
 
-        last_missing_run = now if run_missing else last_missing_run
-        last_upgrade_run = now if run_upgrade else last_upgrade_run
+        if run_missing:
+            last_missing_run = now
+        if run_upgrade:
+            last_upgrade_run = now
 
         _run_search_cycle(active_clients, settings, run_missing=run_missing, run_upgrade=run_upgrade)
 
